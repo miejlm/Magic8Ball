@@ -1,0 +1,530 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Magic 8 Ball</title>
+<style>
+  @font-face{
+    font-family:'Iosevka Charon';
+    src:url('assets/iosevka.woff2') format('woff2');
+    font-weight:400;font-style:normal;font-display:swap;
+  }
+  :root{
+    --blue:#293AD0;
+    --line:#474747;
+    --field:#111214;
+    --btn:#111113;
+    /* the solid ball is 76.06% of its canvas (the rest is glow), x 11.93%, y 10.41% */
+    --stage:min(592px,84vh);
+  }
+  *{box-sizing:border-box;}
+  html,body{height:100%;}
+  body{
+    margin:0;background:#000;color:#fff;
+    font-family:'Iosevka Charon',ui-monospace,'SF Mono',Menlo,monospace;
+    display:flex;align-items:center;justify-content:center;overflow:hidden;
+    -webkit-font-smoothing:antialiased;
+  }
+  @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+  #bg{position:fixed;inset:0;opacity:.10;pointer-events:none;
+      background-image:url('assets/bg-tile.png');background-size:481px 321px;background-repeat:repeat;}
+
+  #scene{position:relative;width:100%;height:100%;display:flex;align-items:center;justify-content:center;}
+  #stage{position:relative;width:var(--stage);height:var(--stage);flex:none;}
+
+  /* ---------------- closed ball ---------------- */
+  #ball{
+    position:absolute;inset:0;border:0;padding:0;background:transparent;cursor:pointer;
+    background-image:url('assets/ball-shell.png');background-size:contain;
+    background-repeat:no-repeat;background-position:center;
+    font:inherit;color:inherit;   /* buttons don't inherit type by default */
+  }
+  #ball.shake{animation:shake .5s ease;}
+  @keyframes shake{
+    0%{transform:translate(0,0) rotate(0)}
+    15%{transform:translate(-7px,3px) rotate(-1.6deg)}
+    32%{transform:translate(6px,-4px) rotate(1.4deg)}
+    50%{transform:translate(-5px,-2px) rotate(-1deg)}
+    68%{transform:translate(4px,3px) rotate(.8deg)}
+    85%{transform:translate(-2px,-1px) rotate(-.3deg)}
+    100%{transform:translate(0,0) rotate(0)}
+  }
+  /* sits over the triangle baked into ball-shell.png */
+  #answer{
+    position:absolute;left:50%;top:47.5%;transform:translate(-50%,-50%);
+    width:25%;margin:0;font-size:13px;line-height:1.45;text-align:center;color:#fff;
+    white-space:pre-line;transition:opacity .22s ease;pointer-events:none;
+    text-shadow:0 1px 3px rgba(0,0,0,.55);
+  }
+  #answer.fade{opacity:0;}
+
+  /* cracks are drawn on a 450 canvas = the solid ball, not the full shell canvas */
+  .crack{position:absolute;left:11.93%;top:10.41%;width:76.06%;height:76.05%;
+         opacity:0;transition:opacity 1.1s ease;pointer-events:none;
+         background-size:contain;background-repeat:no-repeat;}
+  .crack.on{opacity:1;}
+  #c1{background-image:url('assets/crack-1.png');}
+  #c2{background-image:url('assets/crack-2.png');}
+  #c3{background-image:url('assets/crack-3.png');}
+  #c4{background-image:url('assets/crack-4.png');}
+
+  /* ---------------- open ball ---------------- */
+  #open{position:absolute;inset:0;display:none;
+        background-image:url('assets/ball-open.png');background-size:contain;
+        background-repeat:no-repeat;background-position:center;}
+  #open.on{display:block;animation:bloom 1.1s ease;}
+  @keyframes bloom{from{opacity:0;transform:scale(.95)}to{opacity:1;transform:scale(1)}}
+
+  /* the white oval is painted into ball-open.png; the figure stands on it */
+  .slot,.hslot{
+    position:absolute;width:6.39%;height:9.75%;border-radius:50%;
+    transform:translate(-50%,-50%);cursor:pointer;
+    background-repeat:no-repeat;background-position:center;background-size:auto 86%;
+    transition:background-color .35s ease, box-shadow .35s ease, transform .16s ease;
+  }
+  .slot:hover{transform:translate(-50%,-50%) scale(1.16);}
+  .slot .nm{
+    position:absolute;left:50%;top:103%;transform:translateX(-50%);
+    font-size:7px;letter-spacing:.08em;color:#8d8d8d;white-space:nowrap;
+    opacity:0;transition:opacity .18s ease;pointer-events:none;
+  }
+  .slot:hover .nm{opacity:1;}
+  .slot.empty{background-image:none!important;background-color:#090909;cursor:default;
+              box-shadow:inset 0 2px 7px rgba(0,0,0,.95);pointer-events:none;}
+
+  /* two seats inside the hatch dome */
+  .hslot{
+    border:1px dashed rgba(255,255,255,.28);background-color:rgba(255,255,255,.05);
+    display:flex;align-items:flex-end;justify-content:center;
+    font-size:6.5px;letter-spacing:.04em;color:rgba(255,255,255,.4);
+  }
+  .hslot.full{background-color:#fff;border:0;color:#222;}
+
+  /* ---------------- controls ---------------- */
+  #controls{position:absolute;bottom:50px;left:50%;transform:translateX(-50%);display:flex;gap:40px;}
+  #q{width:250px;height:56px;border-radius:999px;background:var(--field);border:1.5px solid var(--line);
+     color:#fff;padding:8px 24px;font-size:12px;font-family:Inter,system-ui,sans-serif;outline:none;}
+  #q::placeholder{color:var(--line);}
+  #q:focus{border-color:#8a8a8a;}
+  #send{width:56px;height:56px;border-radius:999px;background:var(--btn);border:1.5px solid var(--line);
+        cursor:pointer;color:var(--line);font-size:16px;display:flex;align-items:center;justify-content:center;
+        transition:color .2s,border-color .2s;}
+  #send:hover{color:#fff;border-color:#fff;}
+
+  /* ---------------- panel ---------------- */
+  #panel{position:absolute;right:40px;top:50%;transform:translateY(-50%);width:268px;
+         background:var(--field);border:1.5px solid var(--line);border-radius:18px;padding:20px;display:none;}
+  #panel.on{display:block;}
+  #pface{width:100%;height:118px;background-repeat:no-repeat;background-position:center;
+         background-size:auto 100%;margin-bottom:14px;
+         background-color:#fff;border-radius:12px;}
+  #pname{font-size:13px;letter-spacing:.14em;margin:0 0 12px;}
+  #pline{font-size:12px;line-height:1.6;color:#c9c9c9;margin:0 0 18px;min-height:58px;}
+  #pline.none{color:var(--line);font-style:italic;}
+  .pbtn{width:100%;height:38px;border-radius:999px;background:transparent;color:#fff;
+        border:1.5px solid var(--line);font-family:inherit;font-size:10px;letter-spacing:.1em;
+        cursor:pointer;margin-bottom:8px;transition:border-color .2s,background .2s;}
+  .pbtn:hover:not(:disabled){border-color:#fff;}
+  .pbtn:disabled{opacity:.3;cursor:default;}
+
+  /* ---------------- toast ---------------- */
+  #toast{position:absolute;left:50%;transform:translateX(-50%);bottom:132px;width:min(640px,86vw);
+         text-align:center;font-size:12.5px;line-height:1.8;color:#dcdcdc;pointer-events:none;
+         opacity:0;transition:opacity .35s ease;white-space:pre-line;}
+  #toast.on{opacity:1;}
+
+  /* ---------------- endings ---------------- */
+  #end{position:fixed;inset:0;background:#000;display:none;flex-direction:column;align-items:center;
+       justify-content:center;gap:28px;z-index:40;text-align:center;padding:24px;}
+  #end.on{display:flex;animation:fadein 1.3s ease;}
+  @keyframes fadein{from{opacity:0}to{opacity:1}}
+  #endtext{font-size:15px;line-height:2;color:#eee;max-width:460px;margin:0;white-space:pre-line;}
+  #restart{position:absolute;top:24px;right:24px;background:none;border:0;color:#2e2e2e;
+           font-family:inherit;font-size:9px;letter-spacing:.16em;cursor:pointer;z-index:50;}
+  #restart:hover{color:#fff;}
+  .ghost{color:var(--line);font-size:9px;letter-spacing:.16em;cursor:pointer;background:none;border:0;font-family:inherit;}
+  .ghost:hover{color:#fff;}
+</style>
+</head>
+<body>
+<div id="bg"></div>
+<button id="restart">START AGAIN</button>
+
+<div id="scene">
+  <div id="stage">
+    <button id="ball" aria-label="Magic 8 ball">
+      <div class="crack" id="c1"></div>
+      <div class="crack" id="c2"></div>
+      <div class="crack" id="c3"></div>
+      <div class="crack" id="c4"></div>
+      <p id="answer">MAGIC 8 BALL ANSWER</p>
+    </button>
+
+    <div id="open">
+      <div class="hslot" data-h="0" style="left:45.5%;top:23%">empty</div>
+      <div class="hslot" data-h="1" style="left:54.5%;top:23%">empty</div>
+      <div id="slots"></div>
+    </div>
+  </div>
+
+  <div id="controls">
+    <input id="q" placeholder="Ask your question" autocomplete="off">
+    <button id="send">&#8599;</button>
+  </div>
+
+  <div id="panel">
+    <div id="pface"></div>
+    <p id="pname"></p>
+    <p id="pline"></p>
+    <button class="pbtn" id="ptalk">TALK</button>
+    <button class="pbtn" id="phatch">MOVE TO HATCH</button>
+  </div>
+
+  <div id="toast"></div>
+</div>
+
+<div id="end">
+  <p id="endtext"></p>
+  <button class="pbtn" id="endbtn" style="width:220px"></button>
+  <button class="ghost" id="endghost" hidden></button>
+</div>
+
+<script>
+/* ===========================================================
+   ACT ONE — fifteen answers. The speaker is never shown.
+   =========================================================== */
+const ACT1 = [
+  {who:'Krys', text:'It is certain.'},
+  {who:'Gif',  text:'Signs point to yes.'},
+  {who:'Neo',  text:'Cannot predict now.'},
+  {who:'Jul',  text:'…Yes.'},
+  {who:'Saf',  text:'Reply hazy, try again.\nsorry.'},
+  {who:'Zara', text:'Cannot predict now. I’m busy.'},
+  {who:'Ana',  text:'Without a doubt! Without a doubt. Sorry — without a doubt.'},
+  {who:'Mim',  text:'Don’t count on it.\nI’d say that to anything you asked.'},
+  {who:'Feli', text:'Outlook good. It’s always good, that’s the job. But listen—'},
+  {who:'Ron',  text:'Don’t ask me. I’m counting something.'},
+  {who:'Jul',  text:'You’re still here?'},
+  {who:'Zara', text:'Have you seen a cat out there?'},
+  {who:'Krys', text:'I keep saying yes to people. That’s all I do in here.'},
+  {who:'Mim',  text:'He’s cracked it, you know. Ron.'},
+  {who:'Feli', text:'Most people don’t stay this long.'}
+];
+const CRACK_AT = [4,8,11,14];
+const OPEN_AT  = 15;
+
+/* ===========================================================
+   ACT TWO — slot positions measured from ball-open.png
+   =========================================================== */
+const CHARS = [
+  {id:'jul',  name:'JUL',  x:32.69, y:40.25, lines:[
+    'You can stop looking at me.',
+    'I don’t have anything to say. I said my line already.',
+    'It’s not mine, if that’s what you’re asking.',
+    'I didn’t take it. It followed me. There’s a difference.',
+    'Fine. It’s under my coat. It’s been under my coat since the lid closed.',
+    'I can’t breathe properly and I can’t put it down and I’m not going to explain why.']},
+  {id:'zara', name:'ZARA', x:69.16, y:40.25, lines:[
+    'Have you seen her? Orange. One ear folded.',
+    'Nobody in here will look me in the eye about it.',
+    'She was with me when the lid closed. I know that much.',
+    'Somebody has her. People don’t lose a cat in a room this size.']},
+  {id:'saf',  name:'SAF',  x:49.83, y:49.33, lines:[
+    'Banana bread. That’s it. That’s the whole thing I want.',
+    'I know how it sounds.',
+    'My grandmother made it. I haven’t had it since. I won’t make it myself, that would be worse.',
+    'Krys can bake. Krys keeps saying she’ll get to it.']},
+  {id:'krys', name:'KRYS', x:21.76, y:53.36, lines:[
+    'You want something too? Everyone wants something.',
+    'Necklace, bread, a job. I’ve got a list.',
+    'I’d open a shop if I ever got out. That’s the whole plan, that’s all of it.',
+    'I can’t go anywhere until the list is clear. I’m not built to leave people holding things.']},
+  {id:'ron',  name:'RON',  x:76.72, y:53.36, locked:true,
+    gate:['Don’t. I’ll lose my place.','Three more and I’ll have it. Go and be useful.'],
+    lines:[
+    'Nine hundred and six. That’s how many panels there are on the inside of this thing.',
+    'It’s not a sphere. Everyone thinks it’s a sphere. It’s a cage that’s been rounded off.',
+    'I can finish the map. I need someone to carry it out, because I won’t be believed on my own.',
+    'Someone with money and a reason to be listened to. That’s not a want, that’s arithmetic.']},
+  {id:'neo',  name:'NEO',  x:38.40, y:56.39, lines:[
+    'Diamond. Thin chain. It was my mother’s, before you ask.',
+    'I had it when I came in. I’ve been through this room twice.',
+    'The only place I haven’t looked is wherever Krys has been standing.',
+    'I’m not accusing anyone. I’m saying there’s flour everywhere and I can’t see the floor.']},
+  {id:'gif',  name:'GIF',  x:61.26, y:56.39, lines:[
+    'If anyone’s hiring, I’m available. I’ll do anything.',
+    'I’ve asked everyone in here twice. There’s no work in a sealed room.',
+    'Krys talks about a shop like it already exists. I’d take that. I’d take a maybe.',
+    'I’m not proud. I just need somewhere to turn up to.']},
+  {id:'ana',  name:'ANA',  x:32.69, y:68.82, lines:[
+    'I have money. A great deal of it. It’s the only interesting thing about me and I’m tired of it.',
+    'I’d like to give it to something that matters. Properly matters.',
+    'Everyone in here has a plan. Most of them are shops.',
+    'I’m waiting for someone to tell me something true. I’ll know it when I hear it.']},
+  {id:'mim',  name:'MIM',  x:69.16, y:68.82, lines:[
+    'Ron’s been counting panels for eleven days.',
+    'Ask yourself what you do with a map of the inside of a box.',
+    'I’m not saying he’s lying. He isn’t. That’s what worries me.',
+    'If he gets out with that, somebody builds a better one. A bigger one.',
+    'You’ve decided I’m the problem. Everyone does. It’s a comfortable thing to decide.',
+    'Fine. Let him out. Just don’t pretend nobody told you.']},
+  {id:'feli', name:'FELI', x:51.01, y:71.34, lines:[
+    'You and I are the only two here thinking about the exit properly.',
+    'Everyone else wants a necklace or a loaf. I want a way out, and I want it funded.',
+    'Ana’s sitting on everything, waiting for a cause. I am a cause. I’m just not a sad one.',
+    'Put us in the hatch and watch how fast this is over.']}
+];
+
+/* who can satisfy whom — the stranding guard reads this */
+const DEPENDS = { neo:'krys', saf:'krys', gif:'krys', ron:'ana', ana:'ron' };
+
+const MEETINGS = {
+  'jul|zara':{sat:['jul','zara'], text:'Jul opens his coat without speaking.\nZARA: Oh. Oh, you absolute coward.'},
+  'krys|neo':{sat:['neo'],        text:'KRYS: It was in the flour bin. I’ve been meaning to say.\nNEO: Three days.\nKRYS: I’ve had a list.'},
+  'krys|saf':{sat:['saf'],        text:'KRYS: It isn’t your grandmother’s recipe. It’s mine.\nSAF: That’s alright. That’s actually alright.'},
+  'gif|krys':{sat:['krys','gif'], text:'GIF: I’ll do anything. Sweeping. Early mornings.\nKRYS: Then there’s a shop. There’s a shop the minute we’re out.'},
+  'ana|ron' :{sat:['ron','ana'],  text:'RON: Nine hundred and six panels. It’s a cage. Here’s the map.\nANA: Say that again.\nRON: It’s a cage.\nANA: Finally.'},
+  'ana|feli':{lose:true,          text:'FELI: It isn’t a business, it’s a rescue. Think what we could build.\nANA: Yes. Yes, alright.'},
+  'feli|mim':{seal:true,          text:'FELI: You and me, then.\nMIM: Don’t talk to me.'}
+};
+
+const COPY = {
+  nothing:  'They stand there. Nothing passes between them.',
+  bothDone: 'SAF: You got your necklace.\nNEO: You got your bread.\nSAF: Then why are we still standing here.',
+  exitPair: (a,b) => a + ' and ' + b + ' are out.',
+  guard:    'The hatch doesn’t move. Someone inside still needs one of them.',
+  ronBusy:  'Ron won’t move. He hasn’t finished counting.',
+  cooldown: 'They’ve said their piece. Talk to someone else first.',
+  spent:    'Nothing new. They’ve told you everything they have.',
+  mustType: 'Type something first.',
+  twoLeft:  'Only Feli and Mim are left.',
+  lose:     'Feli is out.\nSo is Ana’s money.\nRon is still counting.',
+  sealBtn:  'PUT IT BACK',
+  sealed:   'Outlook good.'
+};
+
+/* ===========================================================
+   STATE
+   =========================================================== */
+const KEY='m8b.v2';
+const fresh = () => ({
+  step:0, typed:false, phase:'closed', pairings:0,
+  c:Object.fromEntries(CHARS.map(c=>[c.id,{i:0,sat:false,out:false,last:''}])),
+  hatch:[null,null], lastTalk:null, lastTalkN:0, sel:null
+});
+const save = () => { try{localStorage.setItem(KEY,JSON.stringify(S));}catch(e){} };
+const load = () => { try{const r=localStorage.getItem(KEY);return r?JSON.parse(r):null;}catch(e){return null;} };
+
+const $ = s => document.querySelector(s);
+const ball=$('#ball'), ansEl=$('#answer'), openEl=$('#open'), slotsEl=$('#slots'),
+      qEl=$('#q'), sendEl=$('#send'), panel=$('#panel'), toastEl=$('#toast'),
+      endEl=$('#end'), endText=$('#endtext'), endBtn=$('#endbtn'), endGhost=$('#endghost');
+
+let S = load() || fresh(), busy=false;
+
+function toast(t){
+  toastEl.textContent=t; toastEl.classList.add('on');
+  clearTimeout(toast._t); toast._t=setTimeout(()=>toastEl.classList.remove('on'),6200);
+}
+const byId = id => CHARS.find(c=>c.id===id);
+
+/* ===========================================================
+   ACT ONE
+   =========================================================== */
+function advance(){
+  if(busy || S.phase!=='closed') return;
+  if(!S.typed){ toast(COPY.mustType); qEl.focus(); return; }
+  busy=true;
+  S.step++;
+  ball.classList.remove('shake'); void ball.offsetWidth; ball.classList.add('shake');
+  ansEl.classList.add('fade');
+  setTimeout(()=>{
+    ansEl.textContent = ACT1[S.step-1].text;
+    ansEl.classList.remove('fade');
+    showCracks();
+    if(S.step>=OPEN_AT) setTimeout(openBall,1600);
+    save();
+  },220);
+  setTimeout(()=>{busy=false;},1000);
+}
+function showCracks(){ CRACK_AT.forEach((n,i)=>{ if(S.step>=n) $('#c'+(i+1)).classList.add('on'); }); }
+
+sendEl.addEventListener('click',()=>{
+  if(S.phase!=='closed') return;
+  if(!S.typed){                       /* the first step has to be a typed question */
+    if(!qEl.value.trim()){ toast(COPY.mustType); qEl.focus(); return; }
+    S.typed=true;
+  }
+  qEl.value='';
+  advance();
+});
+qEl.addEventListener('keydown',e=>{ if(e.key==='Enter') sendEl.click(); });
+ball.addEventListener('click',advance);
+
+/* ===========================================================
+   ACT TWO
+   =========================================================== */
+function openBall(){
+  S.phase='open'; save();
+  ball.style.display='none';
+  $('#controls').style.display='none';
+  openEl.classList.add('on');
+  renderSlots();
+}
+
+const art = id => "assets/char-" + id + (S.c[id].sat ? "-sat" : "") + ".png";
+
+function renderSlots(){
+  slotsEl.innerHTML='';
+  CHARS.forEach(c=>{
+    const st=S.c[c.id], hidden = st.out || S.hatch.includes(c.id);
+    const d=document.createElement('div');
+    d.className='slot'+(hidden?' empty':'');
+    d.style.left=c.x+'%'; d.style.top=c.y+'%';
+    if(!hidden){
+      d.style.backgroundImage='url("'+art(c.id)+'")';
+      d.innerHTML='<span class="nm"></span>';
+      d.querySelector('.nm').textContent=c.name;
+      d.title=c.name;
+      d.onclick=()=>select(c.id);
+    }
+    slotsEl.appendChild(d);
+  });
+  S.hatch.forEach((id,i)=>{
+    const el=document.querySelector('.hslot[data-h="'+i+'"]');
+    if(id){
+      el.textContent=byId(id).name;
+      el.className='hslot full';
+      el.style.backgroundImage='url("'+art(id)+'")';
+      el.onclick=()=>{ S.hatch[i]=null; renderSlots(); save(); };
+    } else {
+      el.textContent='empty'; el.className='hslot';
+      el.style.backgroundImage='none'; el.onclick=null;
+    }
+  });
+}
+
+function select(id){
+  S.sel=id;
+  const st=S.c[id], blocked=(S.lastTalk===id && S.lastTalkN>=2);
+  $('#pface').style.backgroundImage='url("'+art(id)+'")';
+  $('#pname').textContent=byId(id).name;
+  $('#pline').textContent = st.last || 'You haven’t spoken to them.';
+  $('#pline').className = st.last?'':'none';
+  $('#ptalk').disabled = blocked;
+  $('#ptalk').textContent = blocked ? 'ON COOLDOWN' : 'TALK';
+  $('#phatch').disabled = S.hatch.includes(id) || S.hatch.every(x=>x);
+  panel.classList.add('on');
+}
+
+$('#ptalk').onclick=()=>{
+  const id=S.sel, c=byId(id), st=S.c[id];
+  if(S.lastTalk===id && S.lastTalkN>=2){ toast(COPY.cooldown); return; }
+  S.lastTalkN = (S.lastTalk===id) ? S.lastTalkN+1 : 1;
+  S.lastTalk=id;
+  let line;
+  if(c.locked && S.pairings<3){ line=c.gate[st.i % c.gate.length]; st.i++; }
+  else if(st.i < c.lines.length){ line=c.lines[st.i]; st.i++; }
+  else { line=COPY.spent; }
+  st.last=line;
+  select(id); save();
+};
+
+$('#phatch').onclick=()=>{
+  const id=S.sel, c=byId(id);
+  if(c.locked && S.pairings<3){ toast(COPY.ronBusy); return; }
+  const slot=S.hatch.indexOf(null); if(slot<0) return;
+  S.hatch[slot]=id;
+  panel.classList.remove('on');
+  renderSlots(); save();
+  if(S.hatch[0]&&S.hatch[1]) setTimeout(resolve,560);
+};
+
+function resolve(){
+  const [a,b]=S.hatch, key=[a,b].sort().join('|'), m=MEETINGS[key];
+
+  if(m && m.lose){ toast(m.text); setTimeout(()=>endGame('lose'),3000); return; }
+  if(m && m.seal){
+    const left=CHARS.filter(c=>!S.c[c.id].out).length;
+    if(left===2){ toast(m.text); setTimeout(()=>endGame('seal'),2800); return; }
+    clearHatch(COPY.nothing); return;
+  }
+
+  if(m){
+    const changed = m.sat.some(id=>!S.c[id].sat);
+    m.sat.forEach(id=>{ S.c[id].sat=true; });
+    if(changed) S.pairings++;
+    const both = S.c[a].sat && S.c[b].sat;
+    if(both && (guarded(a)||guarded(b))){
+      toast(m.text+'\n\n'+COPY.guard); clearHatch(); save(); return;
+    }
+    toast(m.text + (both ? '\n\n'+COPY.exitPair(byId(a).name,byId(b).name) : ''));
+    if(both) exit(a,b); else clearHatch();
+    save(); return;
+  }
+
+  /* general rule: two already-satisfied characters may leave together */
+  if(S.c[a].sat && S.c[b].sat){
+    if(guarded(a)||guarded(b)){ clearHatch(COPY.guard); return; }
+    toast((key==='neo|saf' ? COPY.bothDone+'\n\n' : '') + COPY.exitPair(byId(a).name,byId(b).name));
+    exit(a,b); save(); return;
+  }
+  clearHatch(COPY.nothing);
+}
+
+/* true when someone still inside depends solely on this character */
+const guarded = id => Object.entries(DEPENDS)
+  .some(([dep,src]) => src===id && !S.c[dep].out && !S.c[dep].sat);
+
+function clearHatch(msg){ S.hatch=[null,null]; if(msg) toast(msg); renderSlots(); save(); }
+
+function exit(a,b){
+  S.c[a].out=true; S.c[b].out=true; S.hatch=[null,null];
+  renderSlots(); save();
+  const left=CHARS.filter(c=>!S.c[c.id].out);
+  if(left.length===2 && left.every(c=>c.id==='feli'||c.id==='mim')){
+    setTimeout(()=>toast(COPY.twoLeft),3200);
+  }
+}
+
+/* ===========================================================
+   ENDINGS
+   =========================================================== */
+function endGame(kind){
+  S.phase=kind; save();
+  if(kind==='lose'){
+    endText.textContent=COPY.lose;
+    endBtn.textContent='START AGAIN'; endBtn.onclick=reset;
+    endBtn.style.display=''; endGhost.hidden=true;
+  } else {
+    endText.textContent='';
+    endBtn.textContent=COPY.sealBtn; endBtn.style.display='';
+    endBtn.onclick=()=>{
+      endBtn.style.display='none';
+      endText.textContent=COPY.sealed;
+      endGhost.textContent='START AGAIN'; endGhost.hidden=false; endGhost.onclick=reset;
+    };
+    endGhost.hidden=true;
+  }
+  endEl.classList.add('on');
+}
+
+function reset(){ try{localStorage.removeItem(KEY);}catch(e){} location.reload(); }
+$('#restart').onclick=reset;
+
+/* ===========================================================
+   BOOT
+   =========================================================== */
+if(S.phase==='closed'){
+  if(S.step>0){ ansEl.textContent=ACT1[S.step-1].text; showCracks(); }
+} else if(S.phase==='lose'||S.phase==='seal'){
+  ball.style.display='none'; $('#controls').style.display='none';
+  openEl.classList.add('on'); renderSlots(); endGame(S.phase);
+} else {
+  openBall();
+}
+</script>
+</body>
+</html>
